@@ -12,11 +12,8 @@
  *     自问自答的唯一正当入口。
  *
  * 因此「第二份」不需要定时器或读进程文件：挂载时先问一次身份，再逐条注册，
- * 谁被占用、占用者报的是哪一版，运行时自己就给了答案。
- *
- * 本机真实的第二份是 planners-form vendored 的 0.3.0：十个入口都占着，但
- * `/api/review.current` 的应答里没有 `host`（那个字段从 0.3.1 才加），所以
- * 它报不出名字与版本。「报不出身份」本身就是要说出来的证据，不能因此沉默。
+ * 谁被占用、占用者报的是哪一版，运行时自己就给了答案。若另一份宿主没有报出
+ * `host` 身份或版本，「报不出身份」本身就是要说出来的多宿主冲突证据，不能因此沉默。
  */
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
@@ -93,7 +90,7 @@ function fakeRuntime() {
 /**
  * 让一批入口看上去已被另一份副本先注册。
  * `identity` 决定 `/api/review.current` 怎么答：'host' 报名字与版本，'none' 是
- * 0.3.0 的形状（200 但没有 host），'404' 占着路却问不到这个入口。
+ * 200 JSON 但没有 host 块，'404' 占着路却问不到这个入口。
  */
 function occupy(runtime, { paths = ROUTE_PATHS, name = 'dsh-review-dock', version = '0.2.5', identity = 'host' } = {}) {
   for (const path of paths) {
@@ -106,8 +103,7 @@ function occupy(runtime, { paths = ROUTE_PATHS, name = 'dsh-review-dock', versio
         if (new URL(request.url).pathname !== '/api/review.current') {
           return new Response('occupied', { status: 200 })
         }
-        // 'none' is what the vendored 0.3.0 copy answers: 200 JSON, no host block
-        // (that field arrived in 0.3.1). It is the real second copy on this machine.
+        // 'none' simulates a competing host that answers 200 JSON without a host block.
         if (identity === 'none') return Response.json({ ok: true, sessionId: 's', surfaces: [] })
         return Response.json({ host: { name, version } })
       },
@@ -297,9 +293,7 @@ test('the responder is untrusted text and cannot turn one startup line into seve
   assert.ok(line.length < 500, `一行不能长到刷屏：${line.length}`)
 })
 
-test('a responder older than 0.3.1 answers without a host block; the line still calls it older', async () => {
-  // 实机第二份是 planners-form vendored 的 0.3.0：十个入口都占着，
-  // /api/review.current 回 200 但没有 host（host 从 0.3.1 才加）。
+test('a responder without a host block still emits a generic multi-host collision warning', async () => {
   const runtime = fakeRuntime()
   occupy(runtime, { identity: 'none', version: '' })
 
@@ -308,11 +302,13 @@ test('a responder older than 0.3.1 answers without a host block; the line still 
 
   assert.equal(copy.warn.length, 1)
   const line = copy.warn[0]
-  assert.match(line, /没有报出身份/, '问不到身份要照实说')
-  assert.match(line, /0\.3\.1/, '为什么算它旧：这个入口从 0.3.1 起才带 host')
+  assert.match(line, /没有报出身份与版本/, '问不到身份要照实说')
+  assert.match(line, /多宿主路由冲突/, '明确提示是多宿主路由冲突')
+  assert.equal(/0\.3\.0|0\.3\.1|planners-form/.test(line), false, '不特判内嵌 0.3.0 / planners-form')
   assert.match(line, new RegExp(escapeRegExp(OWN_VERSION)), '必须说出本副本的版本')
-  assert.match(line, /比它新/)
+  assert.match(line, /无法与它比版本/, '对方未报版本时不能瞎猜谁新谁旧')
   assert.match(line, /11\/11/)
+  assert.match(line, /请只留一份副本/)
 })
 
 test('a registration failure that has nothing to do with a second copy is not called a duplicate', async () => {

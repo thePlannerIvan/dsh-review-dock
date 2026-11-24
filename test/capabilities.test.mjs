@@ -7,6 +7,7 @@
  * 的回执、入口的准入读的是同一份结果，核心只会被问一次。
  */
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -122,4 +123,20 @@ test('page init, review_open receipt and route admission read the same answer, c
   assert.equal((await draft.fetch(new Request(url))).status, 200)
   const asked = (await readFile(core.calls, 'utf8')).trim().split('\n').filter(Boolean)
   assert.equal(asked.length, 1, `核心被问了 ${asked.length} 次：能力要一次算清`)
+})
+
+test('command capability drop never writes obsolete ~/.dsh/ppt-review-dock diagnostic files', async (t) => {
+  const fakeHome = await mkdtemp(join(tmpdir(), 'review-caps-home-'))
+  t.after(() => rm(fakeHome, { recursive: true, force: true }))
+  const prevHome = process.env.HOME
+  process.env.HOME = fakeHome
+  t.after(() => {
+    if (prevHome === undefined) delete process.env.HOME
+    else process.env.HOME = prevHome
+  })
+
+  const core = await fakeCore(t, { includeRunner: false })
+  const f = await fixture(t, { core, capabilities: ['command'], backend: 'x-workbench/1' })
+  assert.deepEqual((await f.meta()).capabilities, [])
+  assert.equal(existsSync(join(fakeHome, '.dsh', 'ppt-review-dock')), false)
 })

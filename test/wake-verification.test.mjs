@@ -243,3 +243,45 @@ test('a removed controller.prompt is named, not thrown', async (t) => {
   assert.equal(response.status, 409)
   assert.match((await response.json()).error, /prompt\(\)/)
 })
+
+test('review.write writes payload verbatim and logs host metadata without snooping business payload fields', async (t) => {
+  const controller = modernController({
+    deliver({ request, events, nextSeq }) {
+      events.push({
+        type: 'user/message',
+        seq: nextSeq(),
+        data: { source: { kind: 'user', rpcId: request.requestId }, content: request.content },
+      })
+    },
+  })
+  const f = await fixture(t, controller)
+  const businessPayload = {
+    review_id: 'secret-rid',
+    overall_feedback: 'biz-overall-note',
+    pages: { page_01: { decision: 'revise', feedback: 'change title' } },
+    items: [{ id: 'uid-1', text: 'item-1' }],
+    provenance: { submitted_at: '2026-11-24T12:00:00Z' },
+  }
+  const writeRes = await f.post(writeRouteOf(f), { surface: f.surface, sessionId: 's1', payload: businessPayload })
+  assert.equal(writeRes.status, 200)
+  assert.equal(await readFile(f.feedback, 'utf8'), `${JSON.stringify(businessPayload, null, 2)}\n`)
+
+  const wakeRes = await f.post(wakeRouteOf(f), { surface: f.surface, unit: 'page-01', text: '第 page-01 页已定', sessionId: 's1' })
+  assert.equal(wakeRes.status, 200)
+
+  const logLines = (await readFile(join(f.root, 'review', 'wake-log.jsonl'), 'utf8'))
+    .trim()
+    .split('\n')
+    .map((line) => JSON.parse(line))
+  assert.equal(logLines.length, 2)
+  const [writeEntry, wakeEntry] = logLines
+  assert.equal(writeEntry.kind, 'write')
+  assert.match(writeEntry.submission_id, /^[a-f0-9]{32}$/)
+  assert.equal(writeEntry.bytes, Buffer.byteLength(`${JSON.stringify(businessPayload, null, 2)}\n`, 'utf8'))
+  for (const forbidden of ['review_id', 'overall_feedback', 'pages', 'submitted_at']) {
+    assert.equal(Object.hasOwn(writeEntry, forbidden), false, `wake-log write entry must not snoop ${forbidden}`)
+  }
+  assert.equal(wakeEntry.kind, 'wake')
+  assert.equal(wakeEntry.unit, 'page-01')
+  assert.equal(wakeEntry.text, '第 page-01 页已定')
+})

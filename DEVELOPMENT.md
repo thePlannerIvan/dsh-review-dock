@@ -43,7 +43,7 @@
 | `GET /api/review.actions` | 把「页面能请宿主做什么」那张表交给侧栏 | 唯一一张表（`lib/action-table.js`）：桥的完整性、侧栏转交、宿主入口注册都从它派生；页面本身不读它 |
 | `GET /api/review.asset?surface=<abs>&rel=<path>` | 流式读取 `surface.dir` 内单文件 | realpath 包含性校验防符号链接逃逸，拒绝越界 403 |
 | `GET/POST /api/review.draft` | 读回或原样写入未提交草稿（`GET` 支持页面刷新/重生成后恢复未提交改动） | 读与写都要求 `capabilities` 声明 `draft`（否则 403，并说清是哪一条没声明）；写还要求 surface 声明 `draft` 文件（否则 409）；路径经 `lib/paths.js` 围栏检查，原子写落盘；无草稿内容时读回 `{ draft: null }` |
-| `POST /api/review.write` | `{ surface, payload, sessionId }` 原样写回 `feedback` 文件 | 无信封、换行与格式与无插件宿主逐字节一致 |
+| `POST /api/review.write` | `{ surface, payload, sessionId }` 原样写回 `feedback` 文件 | 无信封、换行与格式与无插件宿主逐字节一致；`wake-log.jsonl` 仅记录主机级凭据（`submission_id` / `bytes`），不读取上层载荷业务字段 |
 | `POST /api/review.command` | 可选命令通道 | 仅 surface 声明 `command` 能力、且核心认可该后端时开放（否则 403，回执区分「没声明」与「宿主做不到」；核心的 runner 只挡后端、作者与操作，不知道这份面声明了什么） |
 | `POST /api/review.wake` | `{ surface, unit, text, sessionId }` 提交唤醒消息 | 页面有传 `text` 时覆盖模板 `{unit}`；无 `sessionId` 直接 `ok: false` |
 | `POST /api/review.upload?surface=<abs>&rel=<path>` | 流式写盘原始二进制附件至 `dir` 相对路径 | 要求 `asset-upload` 能力可用（否则 403，回执区分「没声明」与「宿主做不到」）；采用 `requestBody: 'streaming'` 边读边计数超 **16 MiB** 立刻 `cancel()` 回 413；目标越界或经过符号链接回 403，落点解析不出来回 404（与写入口共用 `statusForReason()`） |
