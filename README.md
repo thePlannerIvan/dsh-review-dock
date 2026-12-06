@@ -76,10 +76,10 @@ dsh plugin --profile web remove dsh-review-dock
 
 通过 [Planners Form](https://github.com/thePlannerIvan/planners-form) 或各自仓库安装以下消费 [`planners-review-core`](https://github.com/thePlannerIvan/planners-review-core) 的 Skill，即可直接唤醒本插件右侧栏：
 
-- [Planners Doc Workbench](https://github.com/thePlannerIvan/planners-doc-workbench) —— 通用块级 Markdown 人机协作文字工作台（`doc-workbench/1`）
+- [Planners-note](https://github.com/thePlannerIvan/planners-note) —— 纯净无锚点 Markdown 人机协作编辑器，支持所见即所得、红绿行内修订与淡黄存疑标记（`planners-note/1`）
 - [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 提案 Storyline 共创与审阅台
 - [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage) —— PPT 逐页文稿、真实图片与示意图混排审阅台
-- [Planner's PPT Hell](https://github.com/thePlannerIvan/planners-ppt-hell) —— 16:9 SVG 画布直改文字、框选批注与返修工作台
+- [Planner's Board](https://github.com/thePlannerIvan/planners-board) —— 可控 SVG 视觉画布直改文字、框选批注与可编辑 PPTX/PDF 返修工作台（`planners-board/1`）
 - [Video Craft](https://github.com/thePlannerIvan/video-craft) —— 逐字音视频剪辑与实测时间动效工程播放审阅页
 - [Editor](https://github.com/thePlannerIvan/editor) —— 长文红/绿内联校对可编辑审阅页
 
@@ -99,3 +99,9 @@ dsh plugin --profile web remove dsh-review-dock
 - **许可协议**：以 [AGPL-3.0-only](LICENSE) 发布，可商业使用；修改版或网络服务须公开对应源码。
 - **署名边界**：作者归属保留在 [NOTICE](NOTICE) 与开发文档中，不强行写入由下游产出的客户交付物；品牌与二开规则见 [TRADEMARK.md](TRADEMARK.md)，安全说明见 [SECURITY.md](SECURITY.md)。
 - **商业支持**：私有 DSH 环境集成、企业自定义宿主插件或闭源商业授权，请联系 `Lawyif@163.com` 或访问 [demyth.info](https://demyth.info)，详见 [COMMERCIAL.md](COMMERCIAL.md)。
+
+---
+
+## English Summary
+
+**DSH Review Dock** is a generic human-in-the-loop right-sidebar host plugin for **DeepSeek Harness (DSH)**. Instead of hardcoding any workflow UI, it provides a secure, conversation-isolated docking slot (`review_open`) for skills built on [`planners-review-core`](https://github.com/thePlannerIvan/planners-review-core)—including **Planners-note**, **Planners Proposal**, **Planners Bypage**, **Planner's Board**, **Video Craft**, and **Editor**—supporting live draft persistence, asset reading/uploads, inline HTML annotation, and deduplicated agent wakeups on submission. Licensed under **AGPL-3.0-only**.
