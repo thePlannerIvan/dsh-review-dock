@@ -140,3 +140,22 @@ test('command capability drop never writes obsolete ~/.dsh/ppt-review-dock diagn
   assert.deepEqual((await f.meta()).capabilities, [])
   assert.equal(existsSync(join(fakeHome, '.dsh', 'ppt-review-dock')), false)
 })
+
+test('a temporarily unavailable command backend is not stuck in negative cache forever', async (t) => {
+  const core = await fakeCore(t, { accepts: 'x-workbench/1' })
+  const runnerPath = join(core.root, 'scripts', 'lib', 'review-command.mjs')
+  const flagFile = join(core.root, 'backend-ready.flag')
+  await writeFile(runnerPath, `
+import { existsSync } from 'node:fs'
+export function commandEnabled(data) {
+  return existsSync(${JSON.stringify(flagFile)})
+    && data?.command_backend === 'x-workbench/1'
+    && Array.isArray(data?.capabilities) && data.capabilities.includes('command')
+}
+export async function runBrowserCommand() { return { ok: true } }
+`)
+  const f = await fixture(t, { core, capabilities: ['command'], backend: 'x-workbench/1' })
+  assert.deepEqual((await f.meta()).capabilities, [])
+  await writeFile(flagFile, 'ready\n')
+  assert.deepEqual((await f.meta()).capabilities, ['command'])
+})

@@ -76,10 +76,14 @@ integrationTest('plugin passes backend false/code/error/details unchanged, inclu
 
 integrationTest('plugin refuses command shape/model/executable/root overrides before spawning', async (t) => {
   const f = await commandFixture(t)
-  for (const payload of [null, [], { op: 'resolve' }, { op: 'checkout' }, { op: 'save', author: 'model' }, { op: 'save', root: '/tmp/other' }, { op: 'state', executable: '/bin/sh' }]) {
+  for (const payload of [null, [], { op: 'resolve' }, { op: 'commit_working' }, { op: 'save', author: 'model' }, { op: 'save', root: '/tmp/other' }, { op: 'state', executable: '/bin/sh' }]) {
     assert.equal((await (await handleReviewCommand(request(f, payload), f.core)).json()).ok, false)
   }
   assert.equal((await f.calls()).length, 0)
+  // Retired or unknown ops not listed in optional model_only_routes are refused by the backend itself.
+  const unknown = await (await handleReviewCommand(request(f, { op: 'checkout' }), f.core)).json()
+  assert.equal(unknown.ok, false)
+  assert.equal(unknown.code, 'invalid_command')
 })
 
 integrationTest('plugin exported boundary works with the latest candidate store and preserves real conflict receipt', async (t) => {
@@ -201,4 +205,70 @@ integrationTest('DSH registration uses exported command handler, not a model too
   assert.equal(commandAction.route, '/api/review.command')
   assert.equal(commandAction.relay.method, 'POST')
   assert.deepEqual(commandAction.relay.body, ['surface', 'payload'])
+})
+
+test('plugin route effect cleanup drains loaded worker_stdio command runners', async (t) => {
+  const root = await realpath(await mkdtemp(join(tmpdir(), 'review-command-dispose-')))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const core = join(root, 'core')
+  const { mkdir } = await import('node:fs/promises')
+  await mkdir(join(core, 'assets'), { recursive: true })
+  await mkdir(join(core, 'scripts', 'lib'), { recursive: true })
+  const drainLog = join(root, 'drained.log')
+  const { requiredBridgeApi, optionalBridgeApi } = await import('../lib/action-table.js')
+  await writeFile(
+    join(core, 'assets', 'review-bridge.js'),
+    [...requiredBridgeApi(), ...optionalBridgeApi(), 'command: function (p) { return p }'].map((n) => `// ${n}`).join('\n'),
+  )
+  await writeFile(join(core, 'scripts', 'lib', 'review-command.mjs'), `
+import { appendFileSync } from 'node:fs'
+export function commandEnabled(data) { return Array.isArray(data?.capabilities) && data.capabilities.includes('command') }
+export async function runBrowserCommand() { return { ok: true } }
+export async function shutdownWorkers() { appendFileSync(${JSON.stringify(drainLog)}, 'drained\\n') }
+`)
+  const project = join(root, 'project')
+  await mkdir(project, { recursive: true })
+  await writeFile(join(project, 'index.html'), '<!doctype html>\n{{REVIEW_BRIDGE}}\n')
+  const surface = join(project, 'surface.json')
+  await writeFile(surface, JSON.stringify({
+    contract_version: 'review-surface/2.0.0',
+    id: 'probe/dispose',
+    title: 'Dispose',
+    project_root: '.',
+    dir: '.',
+    entry: 'index.html',
+    wake: { mode: 'queue', text: '{unit}' },
+    capabilities: ['command'],
+    command_backend: 'fake/1',
+  }))
+
+  const routes = []
+  const disposers = []
+  const bridgeCtx = {
+    connection: { fetch: { register(route) { routes.push(route); return () => {} } } },
+    effect(fn) {
+      const dispose = fn()
+      if (typeof dispose === 'function') disposers.push(dispose)
+      return dispose ?? (() => {})
+    },
+    logger: {},
+  }
+  const context = {
+    inject(_names, fn) { fn(bridgeCtx) },
+    effect(fn) { return fn() ?? (() => {}) },
+    get() { return { register() { return () => {} } } },
+    logger: {},
+  }
+  apply(context, { reviewCoreDir: core })
+  const route = routes.find((r) => r.path === '/api/review.command')
+  const res = await route.fetch(new Request('http://dsh.local/api/review.command', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ surface, payload: { op: 'state' } }),
+  }))
+  assert.equal((await res.json()).ok, true)
+  for (const dispose of disposers) dispose()
+  await new Promise((r) => setTimeout(r, 20))
+  const { readFile } = await import('node:fs/promises')
+  assert.match(await readFile(drainLog, 'utf8'), /drained/)
 })

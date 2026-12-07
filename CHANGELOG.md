@@ -1,3 +1,11 @@
+## 0.4.1 — 2026-12-07
+
+**读草稿围栏补齐、worker 退出回收、能力负缓存修复与测试清理。**
+
+- **安全与对等：`GET /api/review.draft` 补齐路径围栏**。读草稿现在与写草稿及无插件本地宿主一致，统一经过 `landingOf(projectRoot, draft)` 真实路径校验（越出 `project_root` 或经过/悬空符号链接一律 403）。
+- **稳定性与生命周期**：插件卸载/停用时自动调用已加载命令运行器的 `shutdownWorkers()` 回收 `worker_stdio` 常驻进程；`capabilitiesOf()` 不再把瞬时缺失的 `command` 后端（如后安装的 Skill）或失败异常永久缓存；`review_open` 对 `annotate: true` 新增 `annotate.js` 存在性预检，缺文件当场报错；并通过可选委托 `planners-review-core` 接管同面在线的本地后台 `wait` 监听（零额外写盘、兼容旧版核心）。
+- **薄壳交互与文档对齐**：`ReviewFrame` 的普通成功回执（如「已唤醒模型」）在 3.5 秒后自动淡出，`unverified` / `duplicate` 与错误提示继续常驻；更新 `SECURITY.md` 的 `allow-same-origin` 同源沙箱边界说明与 `GLOSSARY.md`「能力（capability）」术语；清理 `0.4.0` 已退役的 3 个残留正则测试文件，更新 `command-transport` 断言对齐 `planners-board` 退役 `checkout` 后的边界，并补齐薄壳行为断言。
+
 ## 0.4.0 — 2026-11-21
 
 **三件事让侧栏里的审阅靠得住：写过的字不再丢，审阅面只跟着自己的对话，两份插件撞在一起时启动就说清楚。**

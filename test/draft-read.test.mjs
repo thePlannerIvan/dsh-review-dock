@@ -8,7 +8,7 @@
  *   - 有内容返回内容，没有返回空（与无插件宿主逐字节/逐形状一致）。
  */
 import assert from 'node:assert/strict'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, symlink, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test from 'node:test'
@@ -131,4 +131,31 @@ test('写草稿：原样落盘，形状与无插件宿主一致', async (t) => {
   const response = await f.post(payload)
   assert.equal(response.status, 200, await response.text())
   assert.equal(await readFile(f.draftFile, 'utf8'), `${JSON.stringify(payload, null, 2)}\n`)
+})
+
+test('读草稿：draft 越出 project_root 或经过符号链接时一律 403 拒绝', async (t) => {
+  const outsideDir = await realpath(await mkdtemp(join(tmpdir(), 'review-draft-outside-')))
+  t.after(() => rm(outsideDir, { recursive: true, force: true }))
+  const secretFile = join(outsideDir, 'secret.json')
+  await writeFile(secretFile, JSON.stringify({ secret: true }))
+
+  // 1) Lexical escape outside project_root
+  const escaped = await fixture(t, { draft: '../../outside.json' })
+  const resEscape = await escaped.get()
+  assert.equal(resEscape.status, 403)
+  assert.equal((await resEscape.json()).draft, null)
+
+  // 2) Symlink pointing outside project_root
+  const sym = await fixture(t, { draft: 'link.json' })
+  await symlink(secretFile, sym.draftFile)
+  const resSym = await sym.get()
+  assert.equal(resSym.status, 403)
+  assert.equal((await resSym.json()).draft, null)
+
+  // 3) Dangling symlink inside project_root
+  const dangling = await fixture(t, { draft: 'dangling.json' })
+  await symlink(join(outsideDir, 'never-existed.json'), dangling.draftFile)
+  const resDangling = await dangling.get()
+  assert.equal(resDangling.status, 403)
+  assert.equal((await resDangling.json()).draft, null)
 })

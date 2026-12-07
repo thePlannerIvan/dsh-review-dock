@@ -163,3 +163,34 @@ coreTest('review_open accepts a matching contract version without a version warn
   assert.equal(result.ok, true)
   assert.equal(result.warnings.some((warning) => warning.includes('contract_version')), false)
 })
+
+coreTest('review_open refuses loudly when annotate:true is requested but annotate.js is missing', async (t) => {
+  const core = await mkdtemp(join(tmpdir(), 'review-no-annotate-core-'))
+  t.after(() => rm(core, { recursive: true, force: true }))
+  await mkdir(join(core, 'assets'), { recursive: true })
+  const { requiredBridgeApi, optionalBridgeApi } = await import('../lib/action-table.js')
+  await writeFile(
+    join(core, 'assets', 'review-bridge.js'),
+    [...requiredBridgeApi(), ...optionalBridgeApi()].map((n) => `// ${n}`).join('\n'),
+  )
+  const root = await mkdtemp(join(tmpdir(), 'review-no-annotate-proj-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  await writeFile(join(root, 'index.html'), '<!doctype html><p>hi</p>')
+  const surface = join(root, 'surface.json')
+  await writeFile(surface, JSON.stringify({
+    contract_version: 'review-surface/2.0.0',
+    id: 'probe/annotate-missing',
+    title: 'Annotate missing',
+    project_root: '.',
+    dir: '.',
+    entry: 'index.html',
+    wake: { mode: 'queue', text: '{unit}' },
+    annotate: true,
+  }))
+  const { fakeCordis } = await import('./support/fake-cordis.mjs')
+  const plugin = fakeCordis({ tools: true })
+  apply(plugin.ctx, { reviewCoreDir: core })
+  const res = await plugin.tools[0].execute({ surface }, { agent: { session: { id: 's1' } } })
+  assert.equal(res.ok, false)
+  assert.match(res.message, /annotate\.js/)
+})

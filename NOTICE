@@ -15,7 +15,7 @@ together with the Planner skill family, whose review-surface contract it
 consumes:
 
 - review-surface contract: planners-review-core (02-skills-library/00-system)
-- first consumer: planners-ppt-hell
+- first consumer: planners-ppt-hell (now planners-board)
 
 Attribution may appear in repository documents, plugin UI, process HTML
 pages, review pages, validation pages and developer workflow surfaces.
