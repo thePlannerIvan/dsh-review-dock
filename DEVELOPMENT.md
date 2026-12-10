@@ -21,11 +21,11 @@
 
 遵循 [ADR-0002](docs/adr/0002-vendored-seam-core-mirror-and-envelope-submission-id.md)，本仓库不再独立维护路径围栏、HTML 注入、原子写盘、MIME 映射与限流读体这 5 套基础原语：
 
-- **唯一真源 + 字节一致镜像**：`lib/seam-core.js` 是 `planners-review-core/scripts/lib/review-seam-core.mjs` 的**逐字节一致镜像**（零外部依赖，仅使用 `node:*` 内置模块），`lib/paths.js` 直接委托 re-export 其路径围栏接口。双仓测试套件通过 `test/seam-core-mirror.test.mjs` 校验两份文件 SHA-256 逐字节一致（单仓离线独立运行时仅跑镜像完整性与 P1/P2 性质测试）。任何内核逻辑改动必须先改 Core 真源再同步镜像。
+- **唯一真源 + 字节一致镜像**：`lib/seam-core.js` 是 `planners-review-core/scripts/lib/review-seam-core.mjs` 的**逐字节一致镜像**（零外部依赖，仅使用 `node:*` 内置模块），`lib/paths.js` 直接委托 re-export 其路径围栏接口。双仓测试套件通过 `test/seam-core-mirror.test.mjs` 校验两份文件 SHA-256 逐字节一致（单仓离线独立运行时仅跑镜像完整性与路径围栏/注入性质测试）。任何内核逻辑改动必须先改 Core 真源再同步镜像。
 - **4+1 路径围栏闭环**：
   1. **悬空/循环目录软链与落点准入**：`landingOf` / `canWrite` / `admitWrite` 向上追溯不存在的祖先目录时对每一段执行 `lstat`，阻断悬空或循环目录符号链接，拒绝覆写现有符号链接、目录或围栏根目录本身；所有落盘严格使用准入返回的规范真实路径执行原子写入（临时独占文件 + `fsync` + `rename`）。
   2. **`wake-log.jsonl` 围栏与 `O_NOFOLLOW`**：`write` 与 `wake` 写入唤醒日志前均先经 `admitWrite` 准入，再通过 `appendAdmittedLine()` 以 `O_NOFOLLOW` 追加，拒绝沿符号链接越界追加。
-  3. **`draft === feedback` 多维度防撞**：`draftCollidesWithFeedback()` 同时核对字面路径、规范真实路径（防符号链接目录别名）、macOS/Windows 大小写折叠等价以及同 inode 硬链接，命中一律 409 拒绝。
+  3. **`draft === feedback` 多维度防撞**：共用共享内核 `pathsCollide()` 同时核对字面路径、规范真实路径（防符号链接目录别名）、macOS/Windows 大小写折叠等价以及同 inode 硬链接，命中一律 409 拒绝。
   4. **`surface.dir ⊆ surface.project_root` 加载门禁**：`loadSurface()` 先校验 `project_root` 为真实目录（拒绝悬空/循环软链），再用 `landingOf(projectRoot, dir)` 强制核验 `dir` 严格落在 `project_root` 树内。
   5. **`watch` 真实路径包含性**：`review_open` 与每次轮询的 `watchToken()` 均通过 `landingOf` 对每个 `watch` 条目同时核验其落在 `surface.dir` 与 `surface.project_root` 之内，越界软链直接跳过并在 `review_open` 的 `warnings` 中明确告警。
 
@@ -39,7 +39,7 @@
 
 - **为什么子资源必须由父页面中转**：早期实测在 `opaque` origin 下，iframe 自己发起的任何子资源请求到达 DSH 时都会带 `Sec-Fetch-Site: cross-site` 且无浏览器 cookie，被 `/api` 信任围栏直接 403 拦截。因此确立协议：父页面（同源带 cookie）先 `fetch('/api/review.asset')` 取 `arrayBuffer()`，再经 `postMessage`（结构化克隆，不走 base64）转交给子帧自建 `blob:` URL；通信桥通过 `resolveCoreFile()` 并发探测候选路径并按 `mtime` 取最新（TTL 缓存 + `(file, mtimeMs, size)` 文本缓存，原地修改立即失效）后**内联注入**（`/api/review.bridge` 保留作具名出处）。
 - **sandbox 安全边界取舍（0.2.5 起）**：审阅 iframe 使用 `sandbox="allow-scripts allow-same-origin"`，原因是 HyperFrames 播放器等工程预览会在页面内嵌同源 iframe；此设定下审阅页被视作同源可信代码，仅可加载可信 Skill 的页面。
-- **跨版本 `childNonce` 隔离**：`ReviewFrame` 在发起每次异步 `handleCall(data, callNonce)` 前捕获当前帧实例的 `childNonce`；异步 `panel.relay()` 返回或抛错时严格校验 `live && childNonce === callNonce`。一旦在异步期间发生 `revision` 递增重载或组件卸载，旧版本的迟到回执会被直接丢弃，绝不盖上新 `childNonce` 串台注入新页面。
+- **跨版本 `childNonce` 隔离**：`ReviewFrame` 在发起每次异步 `handleCall(data, callNonce)` 前捕获当前帧实例的 `childNonce`，并在 `surfaceRevision` 递增时立即作废旧 `childNonce`（无需等待新版本发来 `hello`）；异步 `panel.relay()` 返回或抛错时严格校验 `live && childNonce === callNonce`。一旦在异步期间发生 `revision` 递增重载或组件卸载，旧版本的迟到回执与状态提示会被直接丢弃，绝不串台污染新页面。
 
 ---
 
@@ -55,7 +55,7 @@
 | `GET /api/review.bridge` | 获取当前选中公共桥源文件文本 | 供外部检查出典，内联注入前核验动作表派生出的「必须」清单；可选动作缺席只降级能力 |
 | `GET /api/review.actions` | 把「页面能请宿主做什么」那张表交给侧栏 | 唯一一张表（`lib/action-table.js`）：桥的完整性、侧栏转交、宿主入口注册都从它派生；页面本身不读它 |
 | `GET /api/review.asset?surface=<abs>&rel=<path>` | 流式读取 `surface.dir` 内单文件 | 经 `lib/seam-core.js` `canRead` 做 realpath 包含性校验防符号链接逃逸，越界 403 |
-| `GET/POST /api/review.draft` | 读回或原样写入未提交草稿 | 读与写都要求 `capabilities` 声明 `draft`（否则 403）；写还要求声明 `draft` 文件（否则 409）且经 `admitWrite` 与 `draftCollidesWithFeedback` 校验，原子写落盘至规范路径；无草稿内容时读回 `{ draft: null }` |
+| `GET/POST /api/review.draft` | 读回或原样写入未提交草稿 | 读与写都要求 `capabilities` 声明 `draft`（否则 403）；写还要求声明 `draft` 文件（否则 409）且经 `admitWrite` 与 `pathsCollide` 校验，原子写落盘至规范路径；无草稿内容时读回 `{ draft: null }` |
 | `POST /api/review.write` | `{ surface, payload, sessionId, submissionId? }` 原样写回 `feedback` 文件 | 无信封、换行与格式与无插件宿主逐字节一致（外层 `submissionId` 绝不写进反馈文件）；`feedback` 与 `wake-log.jsonl` 均经 `admitWrite` 围栏校验，唤醒日志以 `O_NOFOLLOW` 仅记录主机级凭据（`submission_id` / `bytes`） |
 | `POST /api/review.command` | 可选命令通道 | 仅 surface 声明 `command` 能力、且核心认可该后端时开放（否则 403，回执区分「没声明」与「宿主做不到」）；核心的 `review-command.mjs` 负责位置信任、递归安全校验与非重放执行 |
 | `POST /api/review.wake` | `{ surface, unit, text, sessionId, submissionId? }` 提交唤醒消息 | 页面有传 `text` 时覆盖模板 `{unit}`；无 `sessionId` 直接 400；`wake-log.jsonl` 经 `admitWrite` + `O_NOFOLLOW` 写入 |
@@ -147,5 +147,5 @@ dsh web --dump-config | grep -A 2 review-dock
 - 实测环境记录（详情与边界见 [CHANGELOG.md](CHANGELOG.md)）：
   - **DSH `0.1.7-rc.2` / `0.2.0-rc.2` / `0.2.1-rc.1`**：隔离 `DSH_HOME` + Chromium 147 Playwright 全链路实测（桥连通、资产 blob URL、16 MiB/无能力 403、符号链真实路径、`read`/`readText`、`review/changed` 单次戳、安装与卸载对账）。
   - **DSH `0.2.2` + 桌面应用 `0.3.1`**：真机重启验证 system prompt 注入、`write`、`wake 200 queued`、重发 `409 duplicate`（真实 `state/events` 日志）与双面各自独立标签。
-  - **本地测试基线（0.4.1+）**：`npm test` 全量回归（含 `seam-core-mirror` SHA-256 零漂移守卫与 P1/P2、`dock-fences-properties` P5、`frontend-isolation-properties` P6、`submission-identity`、`action-table`、`relay`、`draft-read`、`capabilities`、`path-fence`、`command-transport`、`waiter-preemption` 与 `browser-acceptance` 等）。真浏览器验收需要 Playwright 与 `planners-review-core`；缺任一项时该条显式 skip 并说明原因。
+  - **本地测试基线（0.4.1+）**：`npm test` 全量回归（含 `seam-core-mirror` 共享内核 SHA-256 零漂移与路径围栏/注入性质测试、`dock-fences-properties` 侧栏围栏与外层信封性质测试、`frontend-isolation-properties` 跨版本隔离与轮询回收性质测试、`dual-host-parity` 双宿主同夹具对等测试、`submission-identity`、`action-table`、`relay`、`draft-read`、`capabilities`、`path-fence`、`command-transport`、`waiter-preemption` 与 `browser-acceptance` 等）。真浏览器验收需要 Playwright 与 `planners-review-core`；缺任一项时该条显式 skip 并说明原因。
   - **尚未在真机/线上单独跑过的项**：`github:thePlannerIvan/dsh-review-dock` git 短地址直装、`.tgz` 安装包安装、多会话后台同时触发双对话真机演练、上传超限实时 413 与 `accepted-unverified` 运行时缺失真机演示。

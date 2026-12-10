@@ -7,7 +7,7 @@
  */
 import { execFileSync } from 'node:child_process'
 import { createServer } from 'node:http'
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
@@ -212,7 +212,7 @@ export async function withBrowserHarness(options, fn) {
   const { playwright, error: playwrightError } = loadPlaywright()
   if (playwright === undefined) throw new Error(playwrightError)
 
-  const root = await mkdtemp(join(tmpdir(), prefix))
+  const root = await realpath(await mkdtemp(join(tmpdir(), prefix)))
   const reviewDir = join(root, 'review')
   await mkdir(reviewDir, { recursive: true })
 

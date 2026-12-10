@@ -585,15 +585,35 @@ parityTest('P8 (draft): randomized drafts persist byte-identically, GET returns 
   assert.deepEqual(JSON.parse(readFileSync(aliasLocalTree.feedbackPath, 'utf8')), decision)
   assert.deepEqual(JSON.parse(readFileSync(aliasDockTree.feedbackPath, 'utf8')), decision)
 
-  // Case-variant draft === feedback on case-insensitive platforms (darwin/win32) BEFORE feedback exists -> 409 on BOTH hosts
+  // Case-variant draft === feedback on case-insensitive platforms (darwin/win32) BEFORE feedback exists:
+  // 1) Lexical case variant is rejected upfront by validate-surface (local host refuses startup) and 409 on dock host.
+  // 2) Symlink-aliased case variant planted after startup returns 409 at runtime on BOTH hosts.
   if (process.platform === 'darwin' || process.platform === 'win32') {
-    const caseLocalTree = createSurfaceTree(base, 'case-local', {
+    const lexCaseLocalTree = createSurfaceTree(base, 'lex-case-local', {
       surfaceOverrides: { feedback: 'out/decision.json', draft: 'out/DECISION.JSON' },
+    })
+    const lexCaseDockTree = createSurfaceTree(base, 'lex-case-dock', {
+      surfaceOverrides: { feedback: 'out/decision.json', draft: 'out/DECISION.JSON' },
+    })
+    await assert.rejects(
+      () => startLocalHost(t, lexCaseLocalTree.surfacePath),
+      /draft_same_as_feedback/,
+      'local host startup validator must reject lexical case-variant draft === feedback',
+    )
+    const lexCaseD = await dockPostJson(dock.draft, { surface: lexCaseDockTree.surfacePath, payload: { draft: 'case-collision' } })
+    assert.equal(lexCaseD.status, 409, 'dock host must return 409 on lexical case-variant draft === feedback')
+
+    const caseLocalTree = createSurfaceTree(base, 'case-local', {
+      surfaceOverrides: { feedback: 'out/decision.json', draft: 'alias/DECISION.JSON' },
     })
     const caseDockTree = createSurfaceTree(base, 'case-dock', {
-      surfaceOverrides: { feedback: 'out/decision.json', draft: 'out/DECISION.JSON' },
+      surfaceOverrides: { feedback: 'out/decision.json', draft: 'alias/DECISION.JSON' },
     })
     const caseLocal = await startLocalHost(t, caseLocalTree.surfacePath)
+    for (const tree of [caseLocalTree, caseDockTree]) {
+      mkdirSync(join(tree.reviewDir, 'out'), { recursive: true })
+      symlinkSync(join(tree.reviewDir, 'out'), join(tree.reviewDir, 'alias'))
+    }
     const [caseL, caseD] = await Promise.all([
       fetch(`${caseLocal.base}/__review/draft`, {
         method: 'POST',
@@ -602,8 +622,8 @@ parityTest('P8 (draft): randomized drafts persist byte-identically, GET returns 
       }),
       dockPostJson(dock.draft, { surface: caseDockTree.surfacePath, payload: { draft: 'case-collision' } }),
     ])
-    assert.equal(caseL.status, 409, 'local host must return 409 on case-variant draft === feedback')
-    assert.equal(caseD.status, 409, 'dock host must return 409 on case-variant draft === feedback')
+    assert.equal(caseL.status, 409, 'local host must return 409 on symlink+case-variant draft === feedback')
+    assert.equal(caseD.status, 409, 'dock host must return 409 on symlink+case-variant draft === feedback')
   }
 })
 
@@ -621,14 +641,14 @@ parityTest('P8 (wake): template {unit} substitution and full-sentence text overr
   const controller = createRecordingController()
   const dock = mountDockHost(t, { sessionController: controller })
 
-  const readLastWakeText = (logPath) => {
+  const readLastWakeRow = (logPath) => {
     const rows = readFileSync(logPath, 'utf8')
       .trim()
       .split('\n')
       .filter(Boolean)
       .map((line) => JSON.parse(line))
       .filter((row) => row.kind === 'wake')
-    return rows.length > 0 ? rows[rows.length - 1].text : null
+    return rows.length > 0 ? rows[rows.length - 1] : null
   }
 
   const unitGen = gen.oneOf([
@@ -653,15 +673,23 @@ parityTest('P8 (wake): template {unit} substitution and full-sentence text overr
       unit: unitGen,
       useOverride: gen.boolean(),
       overrideText: overrideGen,
+      withSubmissionId: gen.boolean(),
+      sidSuffix: gen.string({ minLength: 4, maxLength: 10 }),
     }),
-    async ({ unit, useOverride, overrideText }) => {
+    async ({ unit, useOverride, overrideText, withSubmissionId, sidSuffix }) => {
       seq += 1
-      const localBody = useOverride ? { unit, text: overrideText } : { unit }
+      const sid = withSubmissionId ? `p8-wake-sid-${seq}-${sidSuffix}` : undefined
+      const localBody = {
+        unit,
+        ...(useOverride ? { text: overrideText } : {}),
+        ...(sid ? { submissionId: sid } : {}),
+      }
       const dockBody = {
         surface: dockTree.surfacePath,
         sessionId: `p8-wake-${seq}`,
         unit,
         ...(useOverride ? { text: overrideText } : {}),
+        ...(sid ? { submissionId: sid } : {}),
       }
 
       const [localRes, dockRes] = await Promise.all([
@@ -678,12 +706,25 @@ parityTest('P8 (wake): template {unit} substitution and full-sentence text overr
       const lastPrompt = controller.prompts[controller.prompts.length - 1]
       const deliveredText = lastPrompt.content.map((part) => String(part?.text ?? '')).join('')
 
-      const localLoggedText = readLastWakeText(localTree.wakeLogPath)
-      const dockLoggedText = readLastWakeText(dockTree.wakeLogPath)
+      const localRow = readLastWakeRow(localTree.wakeLogPath)
+      const dockRow = readLastWakeRow(dockTree.wakeLogPath)
+      const localLoggedText = localRow?.text ?? null
+      const dockLoggedText = dockRow?.text ?? null
 
       assert.equal(localLoggedText, dockLoggedText, 'wake-log text must match identically between local and dock hosts')
       assert.equal(localLoggedText, dockJson.text, 'local wake text must match dock API response text')
       assert.equal(localLoggedText, deliveredText, 'local wake text must match dock delivered prompt text')
+      assert.equal(
+        localRow?.submission_id,
+        sid ?? null,
+        'local host wake-log must record explicit submission_id or null',
+      )
+      assert.equal(
+        dockRow?.submission_id,
+        sid ?? null,
+        'dock host wake-log must record explicit submission_id or null matching local host',
+      )
+      assert.equal(localRow?.submission_id, dockRow?.submission_id)
       // Guard against $& expansion corruption
       if (unit.includes('$&')) {
         assert.equal(localLoggedText.includes('{unit}'), false, 'unit containing $& must not re-insert literal {unit}')
@@ -692,6 +733,29 @@ parityTest('P8 (wake): template {unit} substitution and full-sentence text overr
     },
     { runs: 32, name: 'p8-wake-text-parity' },
   )
+
+  // Dock host: when wake omits submissionId after a legacy write, wake-log records the preceding lastSubmission id
+  const legacyWriteRes = await dockPostJson(dock.write, {
+    surface: dockTree.surfacePath,
+    sessionId: 'p8-wake-legacy-inherit',
+    payload: { verdict: 'ok' },
+  })
+  assert.equal(legacyWriteRes.status, 200)
+  const legacyWakeRes = await dockPostJson(dock.wake, {
+    surface: dockTree.surfacePath,
+    sessionId: 'p8-wake-legacy-inherit',
+    unit: 'all',
+  })
+  assert.equal(legacyWakeRes.status, 200)
+  const allDockRows = readFileSync(dockTree.wakeLogPath, 'utf8')
+    .trim()
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+  const lastWriteRow = [...allDockRows].reverse().find((r) => r.kind === 'write')
+  const lastWakeRow = [...allDockRows].reverse().find((r) => r.kind === 'wake')
+  assert.ok(typeof lastWriteRow?.submission_id === 'string' && lastWriteRow.submission_id.length > 0)
+  assert.equal(lastWakeRow?.submission_id, lastWriteRow.submission_id)
 
   // Whitespace-only override text -> 409 on both hosts
   const [blankL, blankD] = await Promise.all([

@@ -86,6 +86,7 @@ test('vendored lib/seam-core.js has zero non-builtin imports and lib/paths.js de
   assert.doesNotMatch(indexSrc, /^async function writeFileAtomic\b/m)
   assert.doesNotMatch(indexSrc, /^async function readBodyLimited\b/m)
   assert.doesNotMatch(indexSrc, /^function injectScript\b/m)
+  assert.doesNotMatch(indexSrc, /^async function draftCollidesWithFeedback\b/m)
 })
 
 test('zero-drift comparator fails hard on any 1-byte mutation', (t) => {

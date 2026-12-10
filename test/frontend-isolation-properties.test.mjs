@@ -462,6 +462,167 @@ test('P6-5: randomized delayed RPC responses across rapid revision reloads never
   }
 })
 
+test('P6-5b: rev-1 RPC settling AFTER surfaceRevision bumps and BEFORE rev-2 sends hello leaks zero flashNote and zero postMessage', async () => {
+  const ACTIONS = [
+    {
+      name: 'draft',
+      route: '/api/review.draft',
+      relay: { kind: 'json', method: 'POST', body: ['surface', 'payload'], reply: 'value' },
+    },
+    {
+      name: 'wake',
+      route: '/api/review.wake',
+      relay: { kind: 'json', method: 'POST', body: ['surface', 'unit', 'text', 'sessionId', 'submissionId'], reply: 'wake' },
+    },
+  ]
+
+  const saved = {
+    window: globalThis.window,
+    document: globalThis.document,
+    fetch: globalThis.fetch,
+    MutationObserver: globalThis.MutationObserver,
+  }
+
+  try {
+    const msgListeners = []
+    const posted = []
+    const timers = new Map()
+    let nextTimerId = 1
+    let hostRevision = 1
+    const fakeChild = { postMessage(msg) { posted.push(msg) } }
+    const deferredWake = createDeferred()
+    const deferredDraftFail = createDeferred()
+
+    globalThis.document = { body: null, documentElement: null, hidden: false }
+    globalThis.MutationObserver = undefined
+    globalThis.window = {
+      location: { href: 'http://dsh.local/', origin: 'http://dsh.local' },
+      addEventListener(type, fn) { if (type === 'message') msgListeners.push(fn) },
+      removeEventListener(type, fn) {
+        const i = msgListeners.indexOf(fn)
+        if (i >= 0) msgListeners.splice(i, 1)
+      },
+      setTimeout(fn, ms) {
+        const id = nextTimerId++
+        timers.set(id, { fn, ms })
+        return id
+      },
+      clearTimeout(id) { timers.delete(id) },
+    }
+    globalThis.fetch = (url, init = {}) => {
+      const s = String(url)
+      if (s.includes('review.current')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            pollMs: 2000,
+            surfaces: [{ surface: '/tmp/gap-surface.json', revision: hostRevision, title: `Gap-${hostRevision}` }],
+          }),
+        })
+      }
+      if (s.includes('review.actions')) {
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ actions: ACTIONS }) })
+      }
+      if (s.includes('review.surface')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            ok: true,
+            host: { name: 'dsh-review-dock', version: '0.4.1' },
+            surface: { id: 'p6/gap', title: `Gap-${hostRevision}`, capabilities: ['draft'] },
+          }),
+        })
+      }
+      if (s.includes('review.wake')) return deferredWake.promise
+      if (s.includes('review.draft')) {
+        const body = JSON.parse(init.body || '{}')
+        if (body?.payload?.tag === 'rev1-fail') return deferredDraftFail.promise
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true, tag: body?.payload?.tag }) })
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) })
+    }
+
+    const flushMicrotasks = async () => {
+      for (let i = 0; i < 12; i += 1) await Promise.resolve()
+    }
+    const fireTimers = async () => {
+      for (const [id, entry] of [...timers]) {
+        timers.delete(id)
+        entry.fn()
+      }
+      await flushMicrotasks()
+    }
+    const deliver = (data) => {
+      for (const fn of [...msgListeners]) fn({ source: fakeChild, data })
+    }
+
+    const harness = createShellHarness({ onScreen: 'session-gap' })
+    const mounted = harness.mountFrame({
+      sessionId: 'session-gap',
+      surface: '/tmp/gap-surface.json',
+      tabId: 'tab-gap',
+      childWindow: fakeChild,
+    })
+    await flushMicrotasks()
+    mounted.render() // observes revision 1
+
+    // Rev-1 handshakes and starts two in-flight RPCs (one warning wake, one failing draft)
+    deliver({ __review: true, type: 'hello', nonce: 'rev-1' })
+    await flushMicrotasks()
+    assert.ok(posted.some((m) => m.type === 'init' && m.nonce === 'rev-1'))
+
+    deliver({ __review: true, type: 'call', nonce: 'rev-1', id: 'c1', method: 'wake', payload: { unit: 'u1', text: 'go' } })
+    deliver({ __review: true, type: 'call', nonce: 'rev-1', id: 'c2', method: 'draft', payload: { tag: 'rev1-fail' } })
+    await flushMicrotasks()
+
+    // Host bumps surfaceRevision 1 -> 2; poll delivers revision 2 and ReviewFrame re-renders BEFORE rev-2 sends hello!
+    hostRevision = 2
+    await fireTimers()
+    const rev2Tree = mounted.render()
+    const rev2Iframe = findNode(rev2Tree, 'iframe')
+    assert.match(rev2Iframe.props.src, /&r=2/, 'ReviewFrame must advance iframe src to revision 2')
+
+    const postedBeforeGap = posted.length
+    assert.equal(mounted.statusText(), '', 'status note must be empty entering reload gap')
+
+    // Now BOTH rev-1 RPCs settle during the reload gap BEFORE rev-2 posts hello!
+    deferredWake.resolve({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true, state: 'accepted-unverified', warning: 'STALE-REV1-WARNING' }),
+    })
+    deferredDraftFail.resolve({
+      ok: false,
+      status: 500,
+      json: async () => ({ ok: false, error: 'STALE-REV1-ERROR' }),
+    })
+    await flushMicrotasks()
+
+    assert.equal(posted.length, postedBeforeGap, 'rev-1 RPCs settling during reload gap must NOT postMessage')
+    assert.equal(mounted.statusText(), '', 'rev-1 RPCs settling during reload gap must NOT leak flashNote onto rev-2 UI')
+
+    // Once rev-2 finishes loading and sends hello, rev-2 RPCs still work cleanly
+    deliver({ __review: true, type: 'hello', nonce: 'rev-2' })
+    await flushMicrotasks()
+    deliver({ __review: true, type: 'call', nonce: 'rev-2', id: 'c3', method: 'draft', payload: { tag: 'rev2-ok' } })
+    await flushMicrotasks()
+    const rev2Reply = posted.find((m) => m.type === 'result' && m.nonce === 'rev-2' && m.id === 'c3')
+    assert.ok(rev2Reply?.ok, 'rev-2 RPC must settle normally after rev-2 hello')
+    assert.equal(rev2Reply.value.tag, 'rev2-ok')
+
+    mounted.unmount()
+    harness.disposePlugin()
+  } finally {
+    globalThis.window = saved.window
+    globalThis.document = saved.document
+    globalThis.fetch = saved.fetch
+    globalThis.MutationObserver = saved.MutationObserver
+  }
+})
+
 test('P6-6: poller timers drop to 0 for inactive/unmounted conversations and resume immediately on A -> B -> A switch-back', async () => {
   const saved = {
     window: globalThis.window,

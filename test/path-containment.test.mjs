@@ -346,3 +346,103 @@ test('Gap 5: watch 条目越界软链在打开时告警忽略，且打开后被�
   const afterAttack = await poll()
   assert.equal(afterAttack.changedSeq, 0, 'watchToken 必须复核真实路径包含性，绝不跟踪越界软链变化')
 })
+
+test('canonical surface.file: dot-segment and symlinked-parent aliases share one tab, increment revision, and match lastSubmission', async (t) => {
+  const core = await realpath(await mkdtemp(join(tmpdir(), 'review-canon-core-')))
+  t.after(() => rm(core, { recursive: true, force: true }))
+  await mkdir(join(core, 'assets'), { recursive: true })
+  await writeFile(
+    join(core, 'assets', 'review-bridge.js'),
+    [...requiredBridgeApi(), ...optionalBridgeApi()].map((n) => `// ${n}`).join('\n'),
+  )
+
+  const { root, dir, surface } = await project(t, {
+    project_root: '.',
+    dir: '.',
+    feedback: 'out/feedback.json',
+    draft: 'out/draft.json',
+  })
+  const canonicalSurface = await realpath(surface)
+  const subDir = join(dir, 'sub')
+  await mkdir(subDir, { recursive: true })
+  const dotAlias = `${dir}/./sub/../surface.json`
+  const symlinkParent = join(root, 'project-alias')
+  await symlink(dir, symlinkParent, 'dir')
+  const symlinkAlias = join(symlinkParent, 'surface.json')
+
+  const events = []
+  let seq = 0
+  const seenRequests = new Set()
+  const sessionController = {
+    async prompt(req) {
+      if (!seenRequests.has(req.requestId)) {
+        seenRequests.add(req.requestId)
+        seq += 1
+        events.push({
+          seq,
+          type: 'user/message',
+          data: {
+            source: { kind: 'user', rpcId: req.requestId },
+            content: req.content,
+          },
+        })
+      }
+      return { accepted: true }
+    },
+    async state() {
+      return { cursor: seq, active: true, running: false, queue: [], pendingInput: [] }
+    },
+    async events() {
+      return { cursor: seq, records: events.map((event) => ({ type: 'event', event })), hasMore: false }
+    },
+  }
+
+  const h = writers({ sessionController, coreDir: core })
+  const open1 = await h.tools[0].execute({ surface: canonicalSurface }, { agent: { session: { id: 's-canon' } } })
+  assert.equal(open1.ok, true)
+  assert.equal(open1.surface, canonicalSurface)
+  assert.equal(open1.revision, 1)
+
+  const open2 = await h.tools[0].execute({ surface: dotAlias }, { agent: { session: { id: 's-canon' } } })
+  assert.equal(open2.ok, true)
+  assert.equal(open2.surface, canonicalSurface)
+  assert.equal(open2.revision, 2, 'dot-segment alias must refresh the same tab instead of opening a duplicate')
+
+  const open3 = await h.tools[0].execute({ surface: symlinkAlias }, { agent: { session: { id: 's-canon' } } })
+  assert.equal(open3.ok, true)
+  assert.equal(open3.surface, canonicalSurface)
+  assert.equal(open3.revision, 3, 'symlinked parent alias must refresh the same tab instead of opening a duplicate')
+
+  const current = await (await h.current.fetch(new Request('http://dsh.local/api/review.current?sessionId=s-canon'))).json()
+  assert.equal(current.surfaces.length, 1, 'all path aliases must collapse into a single tab')
+  assert.equal(current.surfaces[0].surface, canonicalSurface)
+  assert.equal(current.surfaces[0].revision, 3)
+
+  // Write via symlink alias (legacy 1-arg write without explicit submissionId), then wake via dot alias & canonical path:
+  // both wakes must resolve the SAME lastSubmission key so the second wake deduplicates as 409 duplicate.
+  const writeRes = await h.write.fetch(new Request('http://dsh.local/api/review.write', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ surface: symlinkAlias, sessionId: 's-canon', payload: { decision: 'approve' } }),
+  }))
+  assert.equal(writeRes.status, 200)
+
+  const wake1 = await h.wake.fetch(new Request('http://dsh.local/api/review.wake', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ surface: dotAlias, sessionId: 's-canon', unit: 'p1' }),
+  }))
+  assert.equal(wake1.status, 200)
+  const wake1Body = await wake1.json()
+  assert.equal(wake1Body.ok, true)
+
+  const wake2 = await h.wake.fetch(new Request('http://dsh.local/api/review.wake', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ surface: canonicalSurface, sessionId: 's-canon', unit: 'p1' }),
+  }))
+  assert.equal(wake2.status, 409, 'waking again via another path alias for the same write must hit lastSubmission dedup')
+  const wake2Body = await wake2.json()
+  assert.equal(wake2Body.state, 'duplicate')
+  assert.equal(wake2Body.requestId, wake1Body.requestId)
+})
