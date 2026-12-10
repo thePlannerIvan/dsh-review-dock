@@ -9,7 +9,7 @@ import { homedir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
-import { loadPlaywright } from '../browser/draft-reload.browser.mjs'
+import { loadPlaywright } from '../browser/harness.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 
