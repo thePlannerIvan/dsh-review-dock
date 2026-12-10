@@ -159,3 +159,61 @@ export async function runBrowserCommand() { return { ok: true } }
   await writeFile(flagFile, 'ready\n')
   assert.deepEqual((await f.meta()).capabilities, ['command'])
 })
+
+test('core & bridge cache invalidates immediately on bridge mtime/size change and DSH_REVIEW_CORE_DIR change', async (t) => {
+  const coreA = await fakeCore(t, { accepts: 'x-workbench/1' })
+  const coreB = await fakeCore(t, { accepts: 'x-workbench/1' })
+  // coreB lacks `draft` in its bridge
+  await writeFile(
+    join(coreB.root, 'assets', 'review-bridge.js'),
+    ALL_BRIDGE_NAMES.filter((n) => n !== 'draft').map((n) => `// ${n}`).join('\n'),
+  )
+
+  const prevEnv = process.env.DSH_REVIEW_CORE_DIR
+  t.after(() => {
+    if (prevEnv === undefined) delete process.env.DSH_REVIEW_CORE_DIR
+    else process.env.DSH_REVIEW_CORE_DIR = prevEnv
+  })
+
+  // Surface mounted without explicit reviewCoreDir uses process.env.DSH_REVIEW_CORE_DIR
+  process.env.DSH_REVIEW_CORE_DIR = coreA.root
+  const root = await mkdtemp(join(tmpdir(), 'review-caps-env-'))
+  t.after(() => rm(root, { recursive: true, force: true }))
+  const reviewDir = join(root, 'review')
+  await mkdir(reviewDir, { recursive: true })
+  await writeFile(join(reviewDir, 'index.html'), '<!doctype html>\n{{REVIEW_BRIDGE}}\n')
+  const surface = join(reviewDir, 'surface.json')
+  await writeFile(surface, JSON.stringify({
+    contract_version: 'review-surface/2.0.0',
+    id: 'probe/caps-env',
+    title: 'Caps env',
+    project_root: '..',
+    dir: '.',
+    entry: 'index.html',
+    feedback: 'feedback.json',
+    draft: 'draft.json',
+    wake: { mode: 'queue', text: '{unit}' },
+    capabilities: ['draft', 'asset-upload'],
+  }))
+  const plugin = fakeCordis()
+  apply(plugin.ctx, {})
+  const surfaceRoute = plugin.routes.find((r) => r.path === '/api/review.surface')
+  const meta = async () => {
+    const url = new URL('http://dsh.local/api/review.surface')
+    url.searchParams.set('surface', surface)
+    return (await (await surfaceRoute.fetch(new Request(url))).json()).surface
+  }
+
+  assert.deepEqual((await meta()).capabilities, ['draft', 'asset-upload'])
+
+  // 1) Switch DSH_REVIEW_CORE_DIR -> immediate invalidation
+  process.env.DSH_REVIEW_CORE_DIR = coreB.root
+  assert.deepEqual((await meta()).capabilities, ['asset-upload'])
+
+  // 2) Edit review-bridge.js in place (size/mtime change) -> immediate invalidation
+  await writeFile(
+    join(coreB.root, 'assets', 'review-bridge.js'),
+    [...ALL_BRIDGE_NAMES.map((n) => `// ${n}`), '// restored-draft'].join('\n'),
+  )
+  assert.deepEqual((await meta()).capabilities, ['draft', 'asset-upload'])
+})

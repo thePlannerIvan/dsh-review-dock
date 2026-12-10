@@ -169,3 +169,46 @@ test('upload 拿不到字节时明确拒绝，而不是发一个空请求体', a
     /ArrayBuffer/,
   )
 })
+
+test('write 与 wake 经外层信封透传 submissionId，且 write 绝不窥探 payload 内部同名业务字段', async () => {
+  const write = ACTIONS.find((action) => action.name === 'write')
+  const wake = ACTIONS.find((action) => action.name === 'wake')
+  const calls = []
+  const capture = async (url, init = {}) => {
+    calls.push({ url: String(url), body: JSON.parse(init.body) })
+    return jsonResponse(200, { ok: true, state: 'in-turn', verified: { equalsWakeText: true } })
+  }
+
+  // 1) write with outer envelope submissionId
+  const biz = { decision: 'revise', submissionId: 'unrelated-business-field' }
+  await carry(write, {
+    surface: SURFACE,
+    sessionId: 'session-1',
+    payload: biz,
+    submissionId: 'env-sub-1',
+    endpoint: (name) => `http://dsh.local/api/${name}`,
+    fetch: capture,
+  })
+  assert.equal(calls[0].body.submissionId, 'env-sub-1')
+  assert.deepEqual(calls[0].body.payload, biz, 'write payload must travel untouched')
+
+  // 2) legacy write without outer submissionId must NOT peek payload.submissionId
+  await carry(write, {
+    surface: SURFACE,
+    sessionId: 'session-1',
+    payload: biz,
+    endpoint: (name) => `http://dsh.local/api/${name}`,
+    fetch: capture,
+  })
+  assert.equal(calls[1].body.submissionId, '', 'legacy write without envelope must not snoop payload.submissionId')
+
+  // 3) wake forwards payload.submissionId
+  await carry(wake, {
+    surface: SURFACE,
+    sessionId: 'session-1',
+    payload: { unit: 'p1', text: 'go', submissionId: 'env-sub-1' },
+    endpoint: (name) => `http://dsh.local/api/${name}`,
+    fetch: capture,
+  })
+  assert.equal(calls[2].body.submissionId, 'env-sub-1')
+})

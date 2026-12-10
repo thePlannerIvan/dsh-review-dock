@@ -189,11 +189,14 @@ test('0.2.2 events(): a retry of the same submission is 409 duplicate, not 502',
 
   const first = await f.post(wakeRouteOf(f), { surface: f.surface, unit: 'p1', sessionId: 's1' })
   assert.equal(first.status, 200, await first.text())
+  const startedAt = Date.now()
   const second = await f.post(wakeRouteOf(f), { surface: f.surface, unit: 'p1', sessionId: 's1' })
+  const elapsedMs = Date.now() - startedAt
   const body = await second.json()
   assert.equal(second.status, 409, JSON.stringify(body))
   assert.equal(body.state, 'duplicate')
   assert.match(body.error, /已经送达过/)
+  assert.ok(elapsedMs < 250, `duplicate wake should return immediately without sleeping 1s (took ${elapsedMs}ms)`)
 })
 
 test('0.2.2 state(): acceptance with no evidence is 502 undelivered', async (t) => {
