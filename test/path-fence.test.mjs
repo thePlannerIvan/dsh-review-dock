@@ -97,3 +97,31 @@ test('理由只有三种，且只分到两个 HTTP 状态', async () => {
   for (const reason of ['escape', 'symlink']) assert.equal(statusForReason(reason), 403)
   assert.equal(statusForReason('missing'), 404)
 })
+
+test('能不能写：悬空目录符号链接、循环符号链接、现有目录与围栏根一律拒绝', async (t) => {
+  const { dir, root } = await project(t)
+
+  // 悬空目录符号链接（指向围栏外尚不存在的目录）
+  await symlink(join(root, 'outside', 'future-dir'), join(dir, 'dangling-out'), 'dir')
+  assert.deepEqual(await landingOf(dir, 'dangling-out/file.json'), { ok: false, reason: 'symlink' })
+  assert.deepEqual(await landingOf(dir, 'dangling-out/deep/nested/file.json'), { ok: false, reason: 'symlink' })
+  assert.deepEqual(await canWrite(dir, 'dangling-out/file.json'), { ok: false, reason: 'symlink' })
+  assert.deepEqual(await canWrite(dir, 'dangling-out/deep/file.json'), { ok: false, reason: 'symlink' })
+
+  // 悬空目录符号链接（即使指向围栏内尚不存在的目录，也绝不当作普通缺失目录放行）
+  await symlink(join(dir, 'future-inside'), join(dir, 'dangling-in'), 'dir')
+  assert.deepEqual(await landingOf(dir, 'dangling-in/file.json'), { ok: false, reason: 'symlink' })
+  assert.deepEqual(await canWrite(dir, 'dangling-in/file.json'), { ok: false, reason: 'symlink' })
+
+  // 循环符号链接
+  await symlink(join(dir, 'loop-b'), join(dir, 'loop-a'), 'dir')
+  await symlink(join(dir, 'loop-a'), join(dir, 'loop-b'), 'dir')
+  assert.deepEqual(await landingOf(dir, 'loop-a/file.json'), { ok: false, reason: 'symlink' })
+  assert.deepEqual(await canWrite(dir, 'loop-a/file.json'), { ok: false, reason: 'symlink' })
+
+  // 现有目录落点与根目录落点
+  await mkdir(join(dir, 'existing-subdir'))
+  assert.deepEqual(await canWrite(dir, 'existing-subdir'), { ok: false, reason: 'escape' })
+  assert.deepEqual(await canWrite(dir, '.'), { ok: false, reason: 'escape' })
+  assert.deepEqual(await canWrite(dir, dir), { ok: false, reason: 'escape' })
+})

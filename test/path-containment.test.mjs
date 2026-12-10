@@ -80,3 +80,15 @@ test('围栏根不存在是 404，而不是也报 403', async (t) => {
   assert.equal((await post(draft, surface)).status, 404)
   assert.equal((await post(write, surface)).status, 404)
 })
+
+test('悬空目录符号链接在写入口一律 403 拒绝', async (t) => {
+  const { root, dir, surface } = await project(t, {
+    project_root: '.',
+    feedback: 'dangling/sub/feedback.json',
+    draft: 'dangling/sub/draft.json',
+  })
+  await symlink(join(root, 'outside-nonexistent'), join(dir, 'dangling'), 'dir')
+  const { draft, write } = writers()
+  assert.equal((await post(draft, surface)).status, 403)
+  assert.equal((await post(write, surface)).status, 403)
+})
