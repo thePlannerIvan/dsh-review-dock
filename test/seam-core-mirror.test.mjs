@@ -189,3 +189,24 @@ test('P2 (dock mirror): injectScript self-clean, atomicWrite cleanup, MIME union
   stream.headers = {}
   assert.deepEqual(await seamCore.readRawLimited(stream, 4), { tooLarge: true, bytes: 5 })
 })
+
+test('README, DEVELOPMENT, and SECURITY stay aligned with package version, ADR-0002, and hardened fences', () => {
+  const pkg = JSON.parse(readFileSync(join(DOCK_ROOT, 'package.json'), 'utf8'))
+  const readme = readFileSync(join(DOCK_ROOT, 'README.md'), 'utf8')
+  const dev = readFileSync(join(DOCK_ROOT, 'DEVELOPMENT.md'), 'utf8')
+  const sec = readFileSync(join(DOCK_ROOT, 'SECURITY.md'), 'utf8')
+
+  assert.match(readme, new RegExp(`v${pkg.version.replace(/\./g, '\\.')}（当前版本）`), 'README current version must match package.json')
+  assert.equal(readme.includes('submissionIdentity()'), false, 'README must not reference deleted submissionIdentity()')
+
+  assert.equal(dev.includes('submissionIdentity()'), false, 'DEVELOPMENT.md must not document deleted submissionIdentity()')
+  assert.equal(dev.includes('每个对话维护一个常驻轮询器'), false, 'DEVELOPMENT.md must document ref-counted poller disposal instead of permanent pollers')
+  assert.match(dev, /lib\/seam-core\.js/, 'DEVELOPMENT.md must document vendored lib/seam-core.js mirror')
+  assert.match(dev, /submissionId/, 'DEVELOPMENT.md must document outer envelope submissionId')
+  assert.match(dev, /childNonce/, 'DEVELOPMENT.md must document cross-revision childNonce isolation')
+  assert.match(dev, /wake-log\.jsonl/, 'DEVELOPMENT.md must document wake-log.jsonl fence')
+
+  assert.match(sec, /wake-log\.jsonl/, 'SECURITY.md must document wake-log.jsonl fence')
+  assert.match(sec, /悬空/, 'SECURITY.md must document dangling directory symlink rejection')
+  assert.match(sec, /watch/, 'SECURITY.md must document watch realpath containment')
+})
