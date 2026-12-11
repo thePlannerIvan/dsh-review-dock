@@ -77,8 +77,8 @@ dsh plugin --profile web remove dsh-review-dock
 通过 [Planners Form](https://github.com/thePlannerIvan/planners-form) 或各自仓库安装以下消费 [`planners-review-core`](https://github.com/thePlannerIvan/planners-review-core) 的 Skill，即可直接唤醒本插件右侧栏：
 
 - [Planners-note](https://github.com/thePlannerIvan/planners-note) —— 纯净无锚点 Markdown 人机协作编辑器，支持所见即所得、红绿行内修订与淡黄存疑标记（`planners-note/1`）
-- [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 提案 Storyline 共创与审阅台
-- [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage) —— PPT 逐页文稿、真实图片与示意图混排审阅台
+- [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 提案主线（Storyline）共创与纯 Markdown 审阅协议
+- [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage) —— PPT 逐页正文、真实图片与内容示意图混排审阅协议
 - [Planner's Board](https://github.com/thePlannerIvan/planners-board) —— 可控 SVG 视觉画布直改文字、框选批注与可编辑 PPTX/PDF 返修工作台（`planners-board/1`）
 - [Video Craft](https://github.com/thePlannerIvan/video-craft) —— 逐字音视频剪辑与实测时间动效工程播放审阅面
 - [Editor](https://github.com/thePlannerIvan/editor) —— 长文红/绿内联校对可编辑审阅面
