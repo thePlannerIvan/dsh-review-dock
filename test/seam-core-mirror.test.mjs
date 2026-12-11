@@ -211,3 +211,41 @@ test('README, DEVELOPMENT, and SECURITY stay aligned with package version, ADR-0
   assert.match(sec, /悬空/, 'SECURITY.md must document dangling directory symlink rejection')
   assert.match(sec, /watch/, 'SECURITY.md must document watch realpath containment')
 })
+
+test('canonical terminology guard: runtime messages, tool descriptions, UI copy, tests, and docs avoid forbidden GLOSSARY terms', () => {
+  const refusal = seamCore.admitWriteSync(tmpdir(), '../escape-target.json', 'feedback')
+  assert.equal(refusal.ok, false)
+  assert.equal(refusal.error.includes('围栏'), false, `refusal message must not use forbidden term: ${refusal.error}`)
+  assert.match(refusal.error, /越出允许范围/)
+
+  const forbiddenPattern = /审阅页|修订页|围栏|护栏|闸门|防线|功能开关|Storyline 工作台|核查工作台|ppt-hell|HyperFrames|review\s+pages?/i
+  const selfPath = fileURLToPath(import.meta.url)
+  const violations = []
+
+  function walk(dir) {
+    for (const entry of readdirSync(dir, { withFileTypes: true })) {
+      if (entry.name === '.git' || entry.name === 'node_modules' || entry.name === '__pycache__') continue
+      const full = join(dir, entry.name)
+      if (entry.isDirectory()) {
+        walk(full)
+        continue
+      }
+      if (full === selfPath) continue
+      if (!/\.(mjs|js|md|json|css|html|txt)$/i.test(entry.name) && entry.name !== 'NOTICE') continue
+      let text = readFileSync(full, 'utf8')
+      if (entry.name === 'GLOSSARY.md') {
+        text = text
+          .split('\n')
+          .filter((line) => !line.trimStart().startsWith('_Avoid_:'))
+          .join('\n')
+      }
+      const match = text.match(forbiddenPattern)
+      if (match) {
+        violations.push(`${full.slice(DOCK_ROOT.length + 1)}: matched "${match[0]}"`)
+      }
+    }
+  }
+
+  walk(DOCK_ROOT)
+  assert.deepEqual(violations, [], `Forbidden GLOSSARY _Avoid_ terms found:\n${violations.join('\n')}`)
+})

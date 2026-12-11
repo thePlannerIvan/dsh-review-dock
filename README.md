@@ -35,9 +35,9 @@ Agent 需要你确认或修改时调用 review_open
 - **真实读取、上传素材与变更感知**：支持页面安全读取项目图片/音视频资源、上传补充素材（流式限额 16 MiB），并在源文件被修改时温和提示页面局部刷新，不打断你正在写的批注。
 
 > **版本能力对照**（`package.json` 与 [CHANGELOG.md](CHANGELOG.md) 的版本是同一份账）：
-> - **v0.4.1（当前版本）**：补齐 `GET /api/review.draft` 与全路径围栏（共享接缝内核 `lib/seam-core.js` 零漂移镜像、悬空目录软链与 `wake-log.jsonl`/`watch`/`dir ⊆ project_root` 闭环）、恢复 ADR-0001 零业务窥探（改用外层信封可选 `submissionId` 与即时去重）、插件停用自动回收 `worker_stdio`、跨版本 `childNonce` 隔离与离屏轮询器回收；完整包含 0.3.1–0.4.0 的全部能力。
+> - **v0.4.1（当前版本）**：补齐 `GET /api/review.draft` 与全路径包含性门禁（共享接缝内核 `lib/seam-core.js` 零漂移镜像、悬空目录软链与 `wake-log.jsonl`/`watch`/`dir ⊆ project_root` 闭环）、恢复 ADR-0001 零业务窥探（改用外层信封可选 `submissionId` 与即时去重）、插件停用自动回收 `worker_stdio`、跨版本 `childNonce` 隔离与离屏轮询器回收；完整包含 0.3.1–0.4.0 的全部能力。
 > - **v0.4.0**：侧栏收成一张动作表与三个决策动作 —— 草稿能读回（刷新、切标签、产物重生成之后字还在）、一份面只出现在开出它的那个对话、装了两份插件时启动对账说清谁在应答。
-> - **v0.3.1–v0.3.4**：完整支持 Skill 专用审阅页（含 `{{REVIEW_BRIDGE}}` 注入与自动补入）、普通 HTML 产物免改直注（`"annotate": true`）、多面独立标签页、跨对话隔离、DSH 0.2.2+ 唤醒回读核验、系统提示发现缝与同产物多面打开警告。
+> - **v0.3.1–v0.3.4**：完整支持 Skill 专用审阅面（含 `{{REVIEW_BRIDGE}}` 注入与自动补入）、普通 HTML 产物免改直注（`"annotate": true`）、多面独立标签页、跨对话隔离、DSH 0.2.2+ 唤醒回读核验、系统提示发现缝与同产物多面打开警告。
 
 ---
 
@@ -80,14 +80,14 @@ dsh plugin --profile web remove dsh-review-dock
 - [Planners Proposal](https://github.com/thePlannerIvan/planners-proposal) —— 提案 Storyline 共创与审阅台
 - [Planners Bypage](https://github.com/thePlannerIvan/planners-bypage) —— PPT 逐页文稿、真实图片与示意图混排审阅台
 - [Planner's Board](https://github.com/thePlannerIvan/planners-board) —— 可控 SVG 视觉画布直改文字、框选批注与可编辑 PPTX/PDF 返修工作台（`planners-board/1`）
-- [Video Craft](https://github.com/thePlannerIvan/video-craft) —— 逐字音视频剪辑与实测时间动效工程播放审阅页
-- [Editor](https://github.com/thePlannerIvan/editor) —— 长文红/绿内联校对可编辑审阅页
+- [Video Craft](https://github.com/thePlannerIvan/video-craft) —— 逐字音视频剪辑与实测时间动效工程播放审阅面
+- [Editor](https://github.com/thePlannerIvan/editor) —— 长文红/绿内联校对可编辑审阅面
 
 ---
 
 ## 开发者文档、契约与测试
 
-所有底层协议与宿主工程实现细节（共享接缝内核 `lib/seam-core.js` 零漂移镜像、HTTP 鉴权路由表、4+1 路径围栏、iframe `allow-same-origin` 与 `childNonce` 隔离、宿主代传字节与 `ArrayBuffer` 克隆流、16 MiB 流式上传门禁、外层信封 `submissionId` 唤醒幂等与 `state/events` 核验细节，以及 DSH `0.1.7`–`0.2.2+` 实测回归清单）已独立整理至：
+所有底层协议与宿主工程实现细节（共享接缝内核 `lib/seam-core.js` 零漂移镜像、HTTP 鉴权路由表、4+1 路径包含性门禁、iframe `allow-same-origin` 与 `childNonce` 隔离、宿主代传字节与 `ArrayBuffer` 克隆流、16 MiB 流式上传门禁、外层信封 `submissionId` 唤醒幂等与 `state/events` 核验细节，以及 DSH `0.1.7`–`0.2.2+` 实测回归清单）已独立整理至：
 
 - **[DEVELOPMENT.md](DEVELOPMENT.md)** —— 插件架构、契约接口细节与验收矩阵
 - **[CHANGELOG.md](CHANGELOG.md)** —— 各版本破坏性变更与升级记录

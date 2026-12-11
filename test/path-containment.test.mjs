@@ -1,5 +1,5 @@
 /**
- * 入口只做一件事：把围栏的回答映射成 403 或 404。
+ * 入口只做一件事：把路径包含性门禁的回答映射成 403 或 404。
  *
  * 「这个路径在不在这个根里面」只有一份答案，在 `lib/paths.js`，由
  * `test/path-fence.test.mjs` 直接打那三个动作来测（软链祖先算不算越界、真实
@@ -85,13 +85,13 @@ async function project(t, data) {
   return { root, dir, surface }
 }
 
-test('越界写是 403：两个写入口读同一份围栏答案', async (t) => {
+test('越界写是 403：两个写入口读同一份路径包含性门禁答案', async (t) => {
   const { root, dir, surface } = await project(t, {
     project_root: '.',
     feedback: 'leak/feedback.json',
     draft: 'leak/draft.json',
   })
-  // `project_root: '.'` 把围栏留在 review 目录：软链目标在它外面，字面上却合法。
+  // `project_root: '.'` 把边界留在 review 目录：软链目标在它外面，字面上却合法。
   await mkdir(join(root, 'outside'))
   await symlink(join(root, 'outside'), join(dir, 'leak'), 'dir')
 
@@ -100,7 +100,7 @@ test('越界写是 403：两个写入口读同一份围栏答案', async (t) => 
   assert.equal((await post(write, surface)).status, 403)
 })
 
-test('围栏根不存在是 404，而不是也报 403', async (t) => {
+test('目标根不存在是 404，而不是也报 403', async (t) => {
   // 目标字面上在根里面、根自己却解析不出来：这正是 `missing` 的那一种理由。
   const { surface } = await project(t, {
     project_root: '../gone',
@@ -144,7 +144,7 @@ test('Gap 1: wake-log.jsonl 为符号链接或落点越界时，write 与 wake �
   const { write, wake } = writers({ sessionController })
 
   const writeRes = await post(write, surface)
-  assert.equal(writeRes.status, 403, 'write 必须经围栏拒绝软链 wake-log.jsonl')
+  assert.equal(writeRes.status, 403, 'write 必须经包含性门禁拒绝软链 wake-log.jsonl')
   assert.equal(await readFile(outsideFile, 'utf8'), 'ORIGINAL\n', '外部文件绝不可被追加')
   assert.equal(existsSync(join(dir, 'out', 'feedback.json')), false)
 
@@ -153,9 +153,9 @@ test('Gap 1: wake-log.jsonl 为符号链接或落点越界时，write 与 wake �
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ surface, unit: 'p1', sessionId: 's1' }),
   }))
-  assert.equal(wakeRes.status, 403, 'wake 必须经围栏拒绝软链 wake-log.jsonl')
+  assert.equal(wakeRes.status, 403, 'wake 必须经包含性门禁拒绝软链 wake-log.jsonl')
   assert.equal(await readFile(outsideFile, 'utf8'), 'ORIGINAL\n', '外部文件绝不可被 wake 追加')
-  assert.equal(prompted.length, 0, 'wake-log 围栏拒绝后不应唤醒模型')
+  assert.equal(prompted.length, 0, 'wake-log 包含性门禁拒绝后不应唤醒模型')
 })
 
 test('Gap 2: draft 与 feedback 经过符号链接别名、硬链或大小写变体撞车时一律 409 拒绝', async (t) => {

@@ -1,8 +1,8 @@
 ## 0.4.1 — 2026-12-07
 
-**读草稿围栏补齐、worker 退出回收、能力负缓存修复与测试清理。**
+**读草稿路径包含性门禁补齐、worker 退出回收、能力负缓存修复与测试清理。**
 
-- **安全与对等：`GET /api/review.draft` 补齐路径围栏**。读草稿现在与写草稿及无插件本地宿主一致，统一经过 `landingOf(projectRoot, draft)` 真实路径校验（越出 `project_root` 或经过/悬空符号链接一律 403）。
+- **安全与对等：`GET /api/review.draft` 补齐路径包含性门禁**。读草稿现在与写草稿及无插件本地宿主一致，统一经过 `landingOf(projectRoot, draft)` 真实路径校验（越出 `project_root` 或经过/悬空符号链接一律 403）。
 - **稳定性与生命周期**：插件卸载/停用时自动调用已加载命令运行器的 `shutdownWorkers()` 回收 `worker_stdio` 常驻进程；`capabilitiesOf()` 不再把瞬时缺失的 `command` 后端（如后安装的 Skill）或失败异常永久缓存；`review_open` 对 `annotate: true` 新增 `annotate.js` 存在性预检，缺文件当场报错；并通过可选委托 `planners-review-core` 接管同面在线的本地后台 `wait` 监听（零额外写盘、兼容旧版核心）。
 - **薄壳交互与文档对齐**：`ReviewFrame` 的普通成功回执（如「已唤醒模型」）在 3.5 秒后自动淡出，`unverified` / `duplicate` 与错误提示继续常驻；更新 `SECURITY.md` 的 `allow-same-origin` 同源沙箱边界说明与 `GLOSSARY.md`「能力（capability）」术语；清理 `0.4.0` 已退役的 3 个残留正则测试文件，更新 `command-transport` 断言对齐 `planners-board` 退役 `checkout` 后的边界，并补齐薄壳行为断言。
 
@@ -93,7 +93,7 @@ system prompt 与 `review_open` 的描述都加了一句：产物本身就是 HT
     不一致时**拒绝渲染**，只显示「这份审阅属于另一个对话」。
 - **测试 33 → 58 条**：wake 五态 × 两代 API、无读口、`prompt` 缺失；上传上限四条；桥的三种
   注入形态 + 缺注入点 + contract warning；模型发现段的注册/卸载/无服务；对话绑定五条（放置走
-  标签自己的 actions、展开闸门、待放置与关闭对账、已放置但帧未挂载时只展开不重开、错放标签拒渲染）。
+  标签自己的 actions、展开门禁、待放置与关闭对账、已放置但帧未挂载时只展开不重开、错放标签拒渲染）。
 - **已验（重启后，真实会话 self-test）**：system prompt 段进了下一轮请求；`review_open`/`/api/review.surface`
   的 host 是 0.3.1；页面经 `/api/review.page` 加载、桥连上；`write` 落盘字节与 draft 通道；第一次
   `wake` → `200 queued`（inbox 核验）；**同一次提交重发 → `409 duplicate`，`verified.where:
@@ -125,10 +125,10 @@ system prompt 与 `review_open` 的描述都加了一句：产物本身就是 HT
 ## 0.2.5 — 2026-10-17
 
 - 审阅 iframe 从 `sandbox="allow-scripts"` 改为 `sandbox="allow-scripts allow-same-origin"`。
-  原因：HyperFrames 官方播放器会在内部创建带 `allow-same-origin` 的嵌套 iframe；
+  原因：嵌入式预览播放器会在内部创建带 `allow-same-origin` 的嵌套 iframe；
   外层不透明源会让内层继承 sandbox 限制，播放器永远不 `ready`，工程态预览黑屏。
-- 安全边界相应变化：审阅页现在是同源可信代码，可访问 DSH 应用 DOM / storage / API。
-  只应加载可信 Skill 的审阅页。
+- 安全边界相应变化：审阅面页面现在是同源可信代码，可访问 DSH 应用 DOM / storage / API。
+  只应加载可信 Skill 的审阅面。
 
 本文件记录对外可见的变更。破坏性变更单独成节。
 
@@ -146,7 +146,7 @@ system prompt 与 `review_open` 的描述都加了一句：产物本身就是 HT
 
 ## 0.2.3 — 多一条 `/api/review.draft`：草稿与决定分开两个文件
 
-**起因（来自 planners-ppt-hell 的真人反馈）**：作者问「我的意见、框选、直改应该自动落盘在文件里，为什么还需要提交？」——因为以前只有 `write` 这一条落盘路径，而它同时是「提交 ＋ 唤醒模型」。于是没提交的东西只活在页面内存里，刷新即丢；人以为「提交」是保存按钮。
+**起因（来自 planners-board 前身项目的真人反馈）**：作者问「我的意见、框选、直改应该自动落盘在文件里，为什么还需要提交？」——因为以前只有 `write` 这一条落盘路径，而它同时是「提交 ＋ 唤醒模型」。于是没提交的东西只活在页面内存里，刷新即丢；人以为「提交」是保存按钮。
 
 **改了什么**：新增 `POST /api/review.draft`，和 `write` 同一个纪律（payload 就是文件、与无插件宿主逐字节一致、落盘前做 `project_root` 包含性校验），但是**另一个文件**：`feedback` 是**决定**（Skill 按轮次收件），`draft` 是**未提交的草稿**（Skill 不许当它是收件）。surface 用 `draft` 字段声明落点，用 `draft` 能力告诉页面可以走这条路（`HOST_CAPABILITIES` 加 `draft`）。
 
@@ -176,9 +176,9 @@ system prompt 与 `review_open` 的描述都加了一句：产物本身就是 HT
 
 **根因**：`peerDependencies` 只写了 `"@deepseek-ai/dsh": "^0.1.7-rc.1"`。`^0.1.x` 的上界是 `0.2.0`（不含），而 `0.2.0-rc.2` 落在 `<0.2.0` 之内 **却仍被 semver 判为不满足**（上界比较器没有 prerelease，prerelease 不参与）。宿主的 `loadProfile` 因此把这条 bundle 跳过；由应用托管的 `desktop` profile 跳过时**不打印任何东西**，于是它是静默消失的。
 
-**修复**：`peerDependencies` 改为 `"@deepseek-ai/dsh": "^0.1.7-rc.1 || ^0.2.0-rc.1"`。0.1 线与 0.2 线都在闸门内；`0.3.0` 仍然被拒并照旧给出 `dsh plugin allow-version` 处置命令。
+**修复**：`peerDependencies` 改为 `"@deepseek-ai/dsh": "^0.1.7-rc.1 || ^0.2.0-rc.1"`。0.1 线与 0.2 线都在兼容门禁内；`0.3.0` 仍然被拒并照旧给出 `dsh plugin allow-version` 处置命令。
 
-**回归**：见 README 的「已验证 → `0.2.0-rc.2` 上的回归」。宿主 API 逐个核对未变（`connection.fetch.register`、`tools.register`、`sessionController.inspect/prompt`、`agent/inbox/spliced`、`sidebarRightTabs.register`），因此这一版**只动版本闸门，不动任何一行业务代码**。
+**回归**：见 README 的「已验证 → `0.2.0-rc.2` 上的回归」。宿主 API 逐个核对未变（`connection.fetch.register`、`tools.register`、`sessionController.inspect/prompt`、`agent/inbox/spliced`、`sidebarRightTabs.register`），因此这一版**只动版本兼容门禁，不动任何一行业务代码**。
 
 ## 0.2.0 — 泛化：插件不再懂任何一种审阅
 
@@ -211,7 +211,7 @@ system prompt 与 `review_open` 的描述都加了一句：产物本身就是 HT
 - **`keepMounted: true`**：切走标签页后帧保持存活，人写了一半的审阅不会因为"看了一眼终端"而消失。
 - **`GET /api/review.current`**：面板据此发现"Agent 打开了另一个面"（`revision`）并认领标签页。
 - **`read` / `readText` 桥方法**：与 `asset` **共用同一条取数路径**（同一个路由、同一份 realpath 校验、同样的同源 cookie），差别只在帧拿字节之后做什么 —— `asset` 造 blob URL，`read` 交原始字节、`readText` 解码。以前客户端只实现了 `asset`/`write`/`wake`/`upload`，于是页面的 `read('…')` 落到"未知的桥方法"，被页面 catch 掉 → **页面一点都不动** —— 正是"插件页面没有变化"的直接原因。
-- **桥的完整性闸门**：内联桥之前先核对它是否具备本宿主会用到的每一个方法（`connect`/`VERSION`/`asset`/`read`/`readText`/`write`/`wake`/`upload`/`on`），缺任何一个就明确拒绝并指名"哪一份、缺什么"，`review_open` 里也先跑一遍。绝不内联一份缺方法的桥。
+- **桥的完整性门禁**：内联桥之前先核对它是否具备本宿主会用到的每一个方法（`connect`/`VERSION`/`asset`/`read`/`readText`/`write`/`wake`/`upload`/`on`），缺任何一个就明确拒绝并指名"哪一份、缺什么"，`review_open` 里也先跑一遍。绝不内联一份缺方法的桥。
 - **`watch` + `changedSeq`（变化戳）**：surface 可选声明一组**相对自身的**路径；宿主每 2 秒在 `/api/review.current` 上顺手 `stat` 它们，**只看 `mtime`/`size`、从不读内容**，元数据一变就步进 `changedSeq`。客户端**每次步进只往帧里推一条 `{ type: 'review/changed' }`**（无 payload），帧不重载、人写的东西不动。刻意不用 SSE：`dsh-client-hmr` 的 SSE 是裸路由，与本版的"零无鉴权路由"冲突。
 
 ### `asset-upload` 真的能用了
@@ -228,7 +228,7 @@ system prompt 与 `review_open` 的描述都加了一句：产物本身就是 HT
 
 ### 注入点与 `capabilities` 两处契约对齐（公共件定死了规范，宿主跟上）
 
-- **注入：三种页面写法都出一个可用的页面。** 规范是**裸标记独占一行**（公共件 SKILL.md、architecture.md、校验器三处都这么定，校验器还有 `bridge_placeholder_not_bare`/`bridge_placeholder_multiple` 两道闸门），而以前裸标记只被换成**源码**、直接插进正文 —— 那不是 script，桥不执行，**页面安静地死掉**。现在标记（或包着它的那个元素）整体换成一段完整的 `<script>`；`<script src="{{REVIEW_BRIDGE}}"></script>` 与 `<script>{{REVIEW_BRIDGE}}</script>` 两种旧写法同样支持。
+- **注入：三种页面写法都出一个可用的页面。** 规范是**裸标记独占一行**（公共件 SKILL.md、architecture.md、校验器三处都这么定，校验器还有 `bridge_placeholder_not_bare`/`bridge_placeholder_multiple` 两道门禁），而以前裸标记只被换成**源码**、直接插进正文 —— 那不是 script，桥不执行，**页面安静地死掉**。现在标记（或包着它的那个元素）整体换成一段完整的 `<script>`；`<script src="{{REVIEW_BRIDGE}}"></script>` 与 `<script>{{REVIEW_BRIDGE}}</script>` 两种旧写法同样支持。
 - **`capabilities` = 宿主支持 ∩ surface 声明。** 以前发的是 surface 声明的清单，而无插件宿主回的是它自己支持的清单 —— 同一个字段两种含义，页面没法判断该不该摆上传控件。现在这一列是**这个面现在真正能用的**；`asset-upload` 尚未实现，因此**任何声明都不会被广告**（否则页面会摆出一个必然失败的控件）。
 
 ### 通知不再被静默吞掉（量出来的：幂等 id + 假绿核验）
