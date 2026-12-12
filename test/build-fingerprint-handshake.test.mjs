@@ -206,6 +206,10 @@ rl.on('line', (line) => {
     entry: 'scripts/worker.mjs',
     worker_stdio: true,
     model_only_routes: ['claim'],
+    read_only_commands: {
+      keys: ['route'],
+      values: ['peek_only'],
+    },
   }, null, 2), 'utf8')
 
   const prevSkillRoots = Object.hasOwn(process.env, 'PLANNERS_REVIEW_SKILL_ROOTS')
@@ -261,6 +265,8 @@ rl.on('line', (line) => {
   assert.equal(localCaps1.staleHost, false)
   assert.equal(dockMeta1.staleHost, false)
   assert.equal(dockMeta1.surface.staleHost, false)
+  assert.deepEqual(localCaps1.readOnlyCommands, { keys: ['route'], values: ['peek_only'] })
+  assert.deepEqual(dockMeta1.surface.readOnlyCommands, { keys: ['route'], values: ['peek_only'] })
 
   // Baseline writes succeed on both hosts
   assert.equal((await dockPostJson(dock.command, { surface: dockTree.surfacePath, payload: { route: 'sync', body: { ok: 1 } } })).status, 200)
@@ -314,6 +320,24 @@ rl.on('line', (line) => {
   assert.equal(cmdBodyL.staleHost, true)
   assert.equal(cmdBodyD.staleHost, true)
   assert.equal(readFileSync(execLog, 'utf8').trim().split('\n').length, execLinesBefore, 'neither host may execute stale write command')
+
+  // Declared read_only_commands ('peek_only') passes on both stale hosts, while undeclared ('notes') fails 409 on both
+  const [roL, roD, unL, unD] = await Promise.all([
+    fetch(`${local.origin}/__review/command`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route: 'peek_only' }),
+    }),
+    dockPostJson(dock.command, { surface: dockTree.surfacePath, payload: { route: 'peek_only' } }),
+    fetch(`${local.origin}/__review/command`, {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ route: 'notes' }),
+    }),
+    dockPostJson(dock.command, { surface: dockTree.surfacePath, payload: { route: 'notes' } }),
+  ])
+  assert.equal(roL.status, 200)
+  assert.equal(roD.status, 200)
+  assert.equal((await roL.json()).staleHost, true)
+  assert.equal((await roD.json()).staleHost, true)
+  assert.equal(unL.status, 409)
+  assert.equal(unD.status, 409)
 
   const [writeL, writeD] = await Promise.all([
     fetch(`${local.origin}/__review/write`, {
