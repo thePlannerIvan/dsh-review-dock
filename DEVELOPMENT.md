@@ -19,9 +19,10 @@
 
 ### 1.1 共享接缝内核镜像（`lib/seam-core.js`）与路径包含性门禁闭环
 
-遵循 [ADR-0002](docs/adr/0002-vendored-seam-core-mirror-and-envelope-submission-id.md)，本仓库不再独立维护路径包含性门禁、HTML 注入、原子写盘、MIME 映射与限流读体这 5 套基础原语：
+遵循 [ADR-0002](docs/adr/0002-vendored-seam-core-mirror-and-envelope-submission-id.md)，本仓库不再独立维护路径包含性门禁、HTML 注入、原子写盘、MIME 映射、限流读体与构建指纹追踪这 6 套基础原语：
 
 - **唯一真源 + 字节一致镜像**：`lib/seam-core.js` 是 `planners-review-core/scripts/lib/review-seam-core.mjs` 的**逐字节一致镜像**（零外部依赖，仅使用 `node:*` 内置模块），`lib/paths.js` 直接委托 re-export 其路径包含性门禁接口。双仓测试套件通过 `test/seam-core-mirror.test.mjs` 校验两份文件 SHA-256 逐字节一致（单仓离线独立运行时仅跑镜像完整性与路径包含性门禁/注入性质测试）。任何内核逻辑改动必须先改 Core 真源再同步镜像。
+- **模块构建指纹握手与过期缓存写盘阻断**：常驻宿主进程在加载自身内核、接缝镜像与动态发现的命令后端代码时固定内存 `loadedBuildHash`，并在 `review_open`、`review.surface`、`review.current` 与各写入路由通过 `(mtimeMs, ctimeMs, size, ino)` 快路径对比磁盘 `diskBuildHash`；一旦底层代码更新而宿主尚未重启，握手返回 `staleHost: true`、通信桥立即在页面顶部呈现中文重启提示横幅，且 `write`、`POST draft`、`upload`、`wake` 与写类 `command` 统一以 HTTP `409`（`STALE_HOST_RESTART_REQUIRED`）拒绝写入，消除旧缓存静默假保存。
 - **4+1 路径包含性门禁闭环**：
   1. **悬空/循环目录软链与落点准入**：`landingOf` / `canWrite` / `admitWrite` 向上追溯不存在的祖先目录时对每一段执行 `lstat`，阻断悬空或循环目录符号链接，拒绝覆写现有符号链接、目录或目标根目录本身；所有落盘严格使用准入返回的规范真实路径执行原子写入（临时独占文件 + `fsync` + `rename`）。
   2. **`wake-log.jsonl` 包含性门禁与 `O_NOFOLLOW`**：`write` 与 `wake` 写入唤醒日志前均先经 `admitWrite` 准入，再通过 `appendAdmittedLine()` 以 `O_NOFOLLOW` 追加，拒绝沿符号链接越界追加。
